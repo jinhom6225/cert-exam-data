@@ -7,11 +7,12 @@ from .grades import group_of
 from .parse_grade import GroupRounds
 from .parse_item import ItemSchedule
 from .parse_lists import JmEntry
-from .rounds import BASIS_ITEM, Round, RoundKey, sort_rounds
+from .rounds import BASIS_ITEM, Round, RoundKey, has_any_date, sort_rounds
 
 Item = Dict[str, object]
 
 CRAFTSMAN = "기능사"
+PHASES = ("written", "docSubmit", "practical")
 
 
 @dataclass(frozen=True)
@@ -25,18 +26,46 @@ class MergeInputs:
     qual_verdicts: Mapping[str, Optional[bool]] = field(default_factory=dict)
 
 
+def _with_grade_dates(
+    round_: Round, group_rounds: Mapping[RoundKey, Round]
+) -> Optional[Round]:
+    """A dated item round stays as is. A dateless one (plan A16) takes the
+    phases of the same-key grade round as a new item-basis round with its
+    own label; with no dated grade round of that key it is left out (None).
+
+    So `basis: item` here means "the item's own answer lists this round";
+    the dates may be the grade-level ones until getJMList carries dates."""
+    if has_any_date(round_):
+        return round_
+    grade_round = group_rounds.get((int(round_["year"]), int(round_["seq"])))
+    if grade_round is None or not has_any_date(grade_round):
+        return None
+    phases = {name: grade_round.get(name) for name in PHASES}
+    return {**round_, **phases, "basis": BASIS_ITEM}
+
+
+def _todays_rounds(schedule: ItemSchedule, group_rounds: Mapping[RoundKey, Round]) -> List[Round]:
+    """Today's getJMList rounds, dateless ones filled from the grade list or
+    left out (plan A16)."""
+    filled = (_with_grade_dates(r, group_rounds) for r in schedule.rounds)
+    return [r for r in filled if r is not None]
+
+
 def _item_rounds(
-    schedule: Optional[ItemSchedule], previous: Optional[Item]
+    schedule: Optional[ItemSchedule],
+    previous: Optional[Item],
+    group_rounds: Mapping[RoundKey, Round],
 ) -> Tuple[List[Round], Set[int]]:
     """Today's getJMList rounds, else the item-basis rounds kept from the
     previous file. Also returns the years those item rows speak for: grade
-    rounds of those years are not mixed in.
+    rounds of those years are not mixed in. Today's dateless rounds borrow
+    the same-key grade dates (`_with_grade_dates`).
 
     An empty getJMList answer (no rows at all) does not replace accumulated
     item rounds; only with no previous item data does the item fall back to
     grade rounds."""
     if schedule is not None and (schedule.rounds or schedule.years):
-        return list(schedule.rounds), set(schedule.years)
+        return _todays_rounds(schedule, group_rounds), set(schedule.years)
     kept = [
         r
         for r in (previous or {}).get("rounds", []) or []
@@ -87,7 +116,9 @@ def merge_item(entry: JmEntry, inputs: MergeInputs) -> Item:
     grade = str(entry["grade"])
     schedule = inputs.item_schedules.get(jm_cd)
     previous = inputs.previous_items.get(jm_cd)
-    item_rounds, covered = _item_rounds(schedule, previous)
+    group = group_of(grade)
+    group_rounds = inputs.grade_rounds.get(group, {}) if group else {}
+    item_rounds, covered = _item_rounds(schedule, previous, group_rounds)
     regular_only = _regular_only(
         schedule, inputs.qual_verdicts.get(jm_cd), previous, name, grade, inputs.always_names
     )

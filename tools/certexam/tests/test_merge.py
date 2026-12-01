@@ -1,3 +1,4 @@
+import copy
 import unittest
 
 from tools.certexam.grades import GROUP_C, GROUP_E, GROUP_PE
@@ -5,6 +6,7 @@ from tools.certexam.merge import MergeInputs, merge_items, universe_from_previou
 from tools.certexam.parse_grade import parse_grade_list
 from tools.certexam.parse_item import ItemSchedule, parse_item_schedule
 from tools.certexam.tests.support import rows
+from tools.certexam.validate import check_item
 
 ENGINEER = {"jmCd": "1320", "name": "정보처리기사", "grade": "기사", "field": "정보통신", "subField": "정보기술"}
 GAS_PE = {"jmCd": "0752", "name": "가스기술사", "grade": "기술사", "field": "안전관리", "subField": "안전관리"}
@@ -173,6 +175,132 @@ class MergeTest(unittest.TestCase):
         previous = {"items": [{**ENGINEER, "rounds": [], "fee": None, "regularOnly": None}]}
         self.assertEqual(universe_from_previous(previous), [ENGINEER])
         self.assertEqual(universe_from_previous(None), [])
+
+
+# Plan A16 (decision b): getJMList lists next year's 기술사 rounds with a
+# title and field names only, no date fields.
+MOLD_PE = {"jmCd": "0761", "name": "금형기술사", "grade": "기술사", "field": "기계", "subField": "금형.공작기계"}
+DATELESS_141 = {
+    "implplannm": "2027년 정기 기술사 141회", "jmfldnm": "금형기술사", "mdobligfldcd": "167",
+    "mdobligfldnm": "금형.공작기계", "obligfldcd": "16", "obligfldnm": "기계",
+}
+DATED_138 = {
+    **DATELESS_141, "implplannm": "2026년 정기 기술사 138회",
+    "docregstartdt": "20260106", "docregenddt": "20260109",
+    "docexamstartdt": "20260207", "docexamenddt": "20260207", "docpassdt": "20260325",
+}
+
+
+def dateless_item_round(year, seq):
+    return {
+        "year": year, "seq": seq, "label": f"{year}년 정기 기술사 {seq}회", "basis": "item",
+        "written": None, "docSubmit": None, "practical": None,
+    }
+
+
+PRACTICAL_141 = {
+    "regStart": "2027-03-22", "regEnd": "2027-03-25", "examStart": "2027-04-17",
+    "examEnd": "2027-04-25", "passStart": "2027-05-12", "passEnd": "2027-05-12",
+}
+DOC_SUBMIT_141 = {"start": "2027-03-22", "end": "2027-03-31"}
+
+
+class DatelessItemRoundTest(unittest.TestCase):
+    def setUp(self):
+        self.grade_141 = {
+            **grade_round(2027, 141, "2027-01-05"),
+            "docSubmit": dict(DOC_SUBMIT_141), "practical": dict(PRACTICAL_141),
+        }
+        self.grades = {GROUP_PE: {(2027, 141): self.grade_141}}
+
+    def merge(self, schedule=None, grades=None, previous=None, universe=(MOLD_PE,)):
+        schedules = {"0761": schedule} if schedule is not None else {}
+        inputs = MergeInputs(list(universe), grades or self.grades, item_schedules=schedules,
+                             previous_items=previous or {})
+        return merge_items(inputs)
+
+    def test_dateless_item_round_borrows_same_key_grade_dates(self):
+        item = only(self.merge(parse_item_schedule([DATELESS_141])), "0761")
+        self.assertEqual(keys(item), [(2027, 141, "item")])
+        round_ = item["rounds"][0]
+        self.assertEqual(round_["written"], self.grade_141["written"])
+        self.assertEqual(round_["docSubmit"], DOC_SUBMIT_141)
+        self.assertEqual(round_["practical"], PRACTICAL_141)
+        self.assertEqual(round_["label"], "2027년 정기 기술사 141회")
+
+    def test_dateless_item_round_without_grade_round_is_left_out(self):
+        item = only(self.merge(parse_item_schedule([DATELESS_141]), grades={GROUP_PE: {}}), "0761")
+        self.assertEqual(item["rounds"], [])
+        # On this fetch run the year is covered: another grade round of 2027 is not mixed in.
+        grades = {GROUP_PE: {(2027, 142): grade_round(2027, 142, "2027-04-06")}}
+        item = only(self.merge(parse_item_schedule([DATELESS_141]), grades=grades), "0761")
+        self.assertEqual(item["rounds"], [])
+
+    def test_dateless_item_round_with_dateless_grade_round_is_left_out(self):
+        grades = {GROUP_PE: {(2027, 141): {**dateless_item_round(2027, 141), "basis": "grade"}}}
+        item, dropped = check_item(only(self.merge(parse_item_schedule([DATELESS_141]), grades=grades), "0761"))
+        self.assertEqual(item["rounds"], [])
+        self.assertEqual(dropped, 0)
+
+    def test_item_round_with_only_practical_dates_borrows_nothing(self):
+        own = {**dateless_item_round(2027, 141), "practical": {**PRACTICAL_141, "regStart": "2027-03-29"}}
+        item = only(self.merge(ItemSchedule((own,), True, frozenset({2027}))), "0761")
+        self.assertEqual(item["rounds"], [own])
+
+    def test_dated_item_round_still_wins_over_grade_round(self):
+        schedule = ItemSchedule((item_round(2027, 141, "2027-01-13"),), True, frozenset({2027}))
+        item = only(self.merge(schedule), "0761")
+        self.assertEqual(keys(item), [(2027, 141, "item")])
+        self.assertEqual(item["rounds"][0]["written"]["regStart"], "2027-01-13")
+        self.assertEqual(item["rounds"][0]["label"], "2027년 정기 기사 141회")
+
+    def test_other_grade_rounds_of_covered_year_are_not_mixed_in(self):
+        grades = {GROUP_PE: {(2027, 141): self.grade_141, (2027, 142): grade_round(2027, 142, "2027-04-06")}}
+        item = only(self.merge(parse_item_schedule([DATELESS_141]), grades=grades), "0761")
+        self.assertEqual(keys(item), [(2027, 141, "item")])
+
+    def test_shared_grade_round_is_not_mutated(self):
+        schedule = parse_item_schedule([DATELESS_141])
+        before = copy.deepcopy((schedule.rounds, self.grades))
+        merged = self.merge(schedule, universe=(MOLD_PE, GAS_PE))
+        self.assertEqual((schedule.rounds, self.grades), before)
+        self.assertEqual(self.grade_141["basis"], "grade")
+        self.assertEqual(self.grade_141["label"], "2027년 정기 기사 141회")
+        self.assertEqual(keys(only(merged, "0752")), [(2027, 141, "grade")])
+        self.assertEqual(keys(only(merged, "0761")), [(2027, 141, "item")])
+
+    def test_end_to_end_parse_merge_validate_keeps_141(self):
+        schedule = parse_item_schedule([DATED_138, DATELESS_141])
+        item, dropped = check_item(only(self.merge(schedule), "0761"))
+        self.assertEqual(dropped, 0)
+        self.assertEqual(keys(item), [(2026, 138, "item"), (2027, 141, "item")])
+        self.assertEqual(item["rounds"][1]["written"], self.grade_141["written"])
+
+    def test_second_run_without_fetch_keeps_only_141_with_same_dates(self):
+        first = only(self.merge(parse_item_schedule([DATELESS_141])), "0761")
+        grades = {GROUP_PE: {(2027, 141): self.grade_141, (2027, 142): grade_round(2027, 142, "2027-04-06")}}
+        second = only(self.merge(grades=grades, previous={"0761": first}), "0761")
+        self.assertEqual(keys(second), [(2027, 141, "item")])
+        self.assertEqual(second["rounds"][0]["written"], self.grade_141["written"])
+        self.assertEqual(second["rounds"][0]["written"], first["rounds"][0]["written"])
+
+    def test_refetch_follows_changed_grade_dates(self):
+        first = only(self.merge(parse_item_schedule([DATELESS_141])), "0761")
+        grades = {GROUP_PE: {(2027, 141): grade_round(2027, 141, "2027-01-19")}}
+        second = only(
+            self.merge(parse_item_schedule([DATELESS_141]), grades=grades, previous={"0761": first}), "0761"
+        )
+        self.assertEqual(keys(second), [(2027, 141, "item")])
+        self.assertEqual(second["rounds"][0]["written"], grades[GROUP_PE][(2027, 141)]["written"])
+
+    def test_always_item_borrows_same_key_grade_dates_only(self):
+        grades = {GROUP_PE: {(2027, 141): self.grade_141, (2027, 142): grade_round(2027, 142, "2027-04-06"),
+                             (2026, 140): grade_round(2026, 140, "2026-07-01")}}
+        schedule = ItemSchedule((dateless_item_round(2027, 141),), False, frozenset({2027}))
+        item = only(self.merge(schedule, grades=grades), "0761")
+        self.assertIs(item["regularOnly"], False)
+        self.assertEqual(keys(item), [(2027, 141, "item")])
+        self.assertEqual(item["rounds"][0]["written"], self.grade_141["written"])
 
 
 if __name__ == "__main__":
