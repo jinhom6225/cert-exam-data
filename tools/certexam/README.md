@@ -49,8 +49,10 @@ python3 -m tools.certexam.collect --full   # getJMList for every item
   keeps its previous value; over 20% failed or skipped only logs a warning
   (exit code unchanged). The summary shows `qualItem=`, `qualSkipped=` and
   `qualVerdict=`.
-- `regularOnly` priority: today's getJMList -> today's qualExamSchd verdict
-  -> previous true/false -> (non-기능사: `true`) -> 15088943 names -> `null`.
+- `regularOnly` priority for 기능사 (plan A17): today's qualExamSchd verdict ->
+  today's getJMList -> previous true/false -> 15088943 names -> `null`. When
+  the qualExamSchd call failed or was skipped, the previous true/false comes
+  before getJMList. Other grades: today's getJMList -> previous -> `true`.
 - getJMList and getFeeList: items whose position (jmCd order) % 7 equals the
   KST weekday (Monday 0). `--full` covers every item for getJMList only.
 - Item list (15003024): Mondays (KST) or `--full`; if that call fails the run

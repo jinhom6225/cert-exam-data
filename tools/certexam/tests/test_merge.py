@@ -104,7 +104,8 @@ class MergeTest(unittest.TestCase):
         )
         today = {"7780": ItemSchedule((), False, frozenset({2026}))}
         self.assertIs(
-            only(merge_items(MergeInputs([ELEC], self.grades, item_schedules=today, previous_items=previous)), "7780")["regularOnly"],
+            only(merge_items(MergeInputs([ELEC], self.grades, item_schedules=today, previous_items=previous,
+                                         qual_verdicts={"7780": None})), "7780")["regularOnly"],
             False,
         )
         self.assertIsNone(only(merge_items(MergeInputs([ELEC], self.grades)), "7780")["regularOnly"])
@@ -132,10 +133,33 @@ class MergeTest(unittest.TestCase):
                                          always_names=frozenset({"한식조리기능사"})))
         self.assertIs(only(merged, "7910")["regularOnly"], True)
 
-    def test_get_jm_list_verdict_beats_today_qual_verdict(self):
+    def test_today_qual_verdict_beats_get_jm_list_for_craftsman(self):
+        for verdict in (True, False):
+            today = {"7780": ItemSchedule((), not verdict, frozenset({2026}))}
+            merged = merge_items(MergeInputs([ELEC], self.grades, item_schedules=today, qual_verdicts={"7780": verdict}))
+            self.assertIs(only(merged, "7780")["regularOnly"], verdict)
+
+    def test_unanswered_qual_call_keeps_previous_value_over_get_jm_list(self):
+        for kept in (True, False):
+            today = {"7780": ItemSchedule((), not kept, frozenset({2026}))}
+            previous = {"7780": {"jmCd": "7780", "regularOnly": kept, "rounds": []}}
+            merged = merge_items(MergeInputs([ELEC], self.grades, item_schedules=today, previous_items=previous))
+            self.assertIs(only(merged, "7780")["regularOnly"], kept)
+
+    def test_get_jm_list_decides_without_qual_verdict_or_previous_value(self):
         today = {"7780": ItemSchedule((), False, frozenset({2026}))}
-        merged = merge_items(MergeInputs([ELEC], self.grades, item_schedules=today, qual_verdicts={"7780": True}))
-        self.assertIs(only(merged, "7780")["regularOnly"], False)
+        stale_null = {"7780": {"jmCd": "7780", "regularOnly": None, "rounds": []}}
+        for verdicts in ({"7780": None}, {}):
+            for previous in ({}, stale_null):
+                merged = merge_items(MergeInputs([ELEC], self.grades, item_schedules=today,
+                                                 previous_items=previous, qual_verdicts=verdicts))
+                self.assertIs(only(merged, "7780")["regularOnly"], False)
+
+    def test_get_jm_list_beats_previous_value_for_other_grades(self):
+        today = {"1320": ItemSchedule((), False, frozenset({2026}))}
+        previous = {"1320": {"jmCd": "1320", "regularOnly": True, "rounds": []}}
+        merged = merge_items(MergeInputs([ENGINEER], self.grades, item_schedules=today, previous_items=previous))
+        self.assertIs(only(merged, "1320")["regularOnly"], False)
 
     def test_no_qual_verdict_keeps_previous_value(self):
         previous = {"7780": {"jmCd": "7780", "regularOnly": True, "rounds": []}}

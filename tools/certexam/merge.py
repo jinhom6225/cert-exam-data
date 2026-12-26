@@ -75,28 +75,33 @@ def _item_rounds(
 
 
 def _regular_only(
+    entry: JmEntry,
     schedule: Optional[ItemSchedule],
-    qual_verdict: Optional[bool],
     previous: Optional[Item],
-    name: str,
-    grade: str,
-    always_names: FrozenSet[str],
+    inputs: MergeInputs,
 ) -> Optional[bool]:
-    """Today's getJMList verdict > today's qualExamSchd verdict (plan A7) >
-    previous true/false > default.
+    """기능사 (plan A17): today's qualExamSchd verdict > today's getJMList >
+    previous true/false > 15088943 name hint > None (unknown). An item whose
+    qualExamSchd call failed or was skipped today (not in qual_verdicts)
+    keeps its previous true/false before getJMList is asked: getJMList runs
+    once a week and would flip items held both ways for a day.
 
-    상시 검정 exists only for 기능사, so every other grade defaults to True.
-    기능사 falls back to the 15088943 name hint, then None (unknown)."""
-    if schedule is not None and schedule.regular_only is not None:
-        return schedule.regular_only
-    if qual_verdict is not None:
-        return qual_verdict
+    상시 검정 exists only for 기능사, so every other grade uses getJMList >
+    previous true/false > True."""
+    jm_cd = str(entry["jmCd"])
+    listed = schedule.regular_only if schedule is not None else None
     previous_value = (previous or {}).get("regularOnly")
-    if isinstance(previous_value, bool):
-        return previous_value
-    if grade != CRAFTSMAN:
-        return True
-    return False if name in always_names else None
+    kept = previous_value if isinstance(previous_value, bool) else None
+    if str(entry["grade"]) != CRAFTSMAN:
+        return _first_known(listed, kept, True)
+    hint = False if str(entry["name"]) in inputs.always_names else None
+    if jm_cd not in inputs.qual_verdicts:
+        return _first_known(kept, listed, hint)
+    return _first_known(inputs.qual_verdicts[jm_cd], listed, kept, hint)
+
+
+def _first_known(*values: Optional[bool]) -> Optional[bool]:
+    return next((value for value in values if value is not None), None)
 
 
 def _grade_rounds_for(
@@ -119,9 +124,7 @@ def merge_item(entry: JmEntry, inputs: MergeInputs) -> Item:
     group = group_of(grade)
     group_rounds = inputs.grade_rounds.get(group, {}) if group else {}
     item_rounds, covered = _item_rounds(schedule, previous, group_rounds)
-    regular_only = _regular_only(
-        schedule, inputs.qual_verdicts.get(jm_cd), previous, name, grade, inputs.always_names
-    )
+    regular_only = _regular_only(entry, schedule, previous, inputs)
     merged = _grade_rounds_for(grade, regular_only, covered, inputs.grade_rounds)
     merged.update({(int(r["year"]), int(r["seq"])): r for r in item_rounds})
     if jm_cd in inputs.fees:
