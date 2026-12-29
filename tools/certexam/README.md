@@ -49,6 +49,12 @@ python3 -m tools.certexam.collect --full   # getJMList for every item
   keeps its previous value; over 20% failed or skipped only logs a warning
   (exit code unchanged). The summary shows `qualItem=`, `qualSkipped=` and
   `qualVerdict=`.
+- `official_rounds.json` (plan A18): grade-level dates of the yearly notice,
+  copied by hand from the official PDF. They fill only the (grade group, year,
+  round) keys no API lists, for this KST year and the next; an API round always
+  wins. The summary shows `officialRounds=` (how many were filled). Update the
+  file when the yearly notice is published or corrected. An unusable file fills
+  nothing and logs one warning.
 - `regularOnly` priority for 기능사 (plan A17): today's qualExamSchd verdict ->
   today's getJMList -> previous true/false -> 15088943 names -> `null`. When
   the qualExamSchd call failed or was skipped, the previous true/false comes

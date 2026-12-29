@@ -123,6 +123,9 @@ def run_collect(
         out=out,
         err=err,
     )
+    # Source rounds only, unless a test names the official file (plan A18).
+    if "--official-rounds" not in args:
+        args = [*args, "--official-rounds", str(FIXTURES / "official_rounds_empty.json")]
     code = run(list(args), deps)
     return RunResult(code, out.getvalue(), err.getvalue(), transport)
 

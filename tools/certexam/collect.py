@@ -39,6 +39,8 @@ from .fetch import (
 )
 from .merge import CRAFTSMAN, MergeInputs, merge_items, universe_from_previous
 from .offline import FixtureTransport
+from .official_rounds import DEFAULT_PATH as DEFAULT_OFFICIAL_ROUNDS
+from .official_rounds import fill_missing_rounds, load_official_rounds
 from .parse_fee import parse_fee
 from .parse_grade import combine_grade_rounds, parse_qual_schedule
 from .parse_item import parse_item_schedule
@@ -83,6 +85,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--previous", type=Path, help="previous exams.json (default: --out)")
     parser.add_argument("--jm-list", type=Path, default=DEFAULT_JM_LIST)
+    parser.add_argument("--official-rounds", type=Path, default=DEFAULT_OFFICIAL_ROUNDS)
     parser.add_argument("--offline-fixtures", type=Path, help="serve saved raw responses")
     parser.add_argument("--now", help="fixed UTC time (offline only), e.g. 2026-10-31T18:10:00Z")
     return parser.parse_args(list(argv))
@@ -161,6 +164,7 @@ class Collected:
     previous_items: Dict[str, Dict[str, object]]
     verdicts: ItemFetch
     verdict_targets: int
+    official_rounds: int
 
 
 def _open_client(args: argparse.Namespace, deps: Deps) -> Tuple[Client, Optional[FixtureTransport]]:
@@ -259,10 +263,15 @@ def _collect(
         for item in (previous or {}).get("items", [])  # type: ignore[union-attr]
         if isinstance(item, dict)
     }
+    grade_rounds, official_count = fill_missing_rounds(
+        combine_grade_rounds(grade_lists, qual),
+        load_official_rounds(args.official_rounds, log),
+        plan.kst_year,
+    )
     items = merge_items(
         MergeInputs(
             universe=universe,
-            grade_rounds=combine_grade_rounds(grade_lists, qual),
+            grade_rounds=grade_rounds,
             item_schedules=schedules.results,
             fees=fees.results,
             previous_items=previous_items,
@@ -279,6 +288,7 @@ def _collect(
         previous_items,
         verdicts,
         len(craftsmen),
+        official_count,
     )
 
 
@@ -311,7 +321,8 @@ def _summary(
         f"qualVerdict={_verdict_counts(collected.verdicts)} "
         f"skippedAtDeadline={len(collected.schedules.skipped) + len(collected.fees.skipped)} "
         f"droppedItems={len(report.dropped_items)} restoredItems={len(report.restored_items)} "
-        f"droppedRounds={report.dropped_rounds} bytes={result.size} "
+        f"droppedRounds={report.dropped_rounds} "
+        f"officialRounds={collected.official_rounds} bytes={result.size} "
         f"calls={calls} result={'written' if result.written else 'unchanged'}"
     )
 
