@@ -1,7 +1,7 @@
 import unittest
 
 from tools.certexam.grades import GROUP_C, GROUP_E, GROUP_MC, GROUP_PE
-from tools.certexam.parse_fee import parse_fee
+from tools.certexam.parse_fee import FeeAnswer, parse_fee
 from tools.certexam.parse_grade import (
     combine_grade_rounds,
     parse_grade_list,
@@ -234,14 +234,24 @@ class PickRegularTest(unittest.TestCase):
 
 class FeeTest(unittest.TestCase):
     def test_fee_1320(self):
-        self.assertEqual(parse_fee(rows("ntq_getFeeList_1320.xml")), {"written": 19400, "practical": 22600})
+        self.assertEqual(parse_fee(rows("ntq_getFeeList_1320.xml")), FeeAnswer({"written": 19400, "practical": 22600}))
 
-    def test_other_shapes_are_null(self):
-        for text in ("1차 : 19400", "필기 19400원", "", "1차 : 1,9400, 2차 : 22600"):
-            self.assertIsNone(parse_fee([{"infogb": "응시수수료", "contents": text}]), text)
+    def test_fee_1320_in_the_wording_used_since_2026_12_30(self):
+        self.assertEqual(parse_fee(rows("fee_2026-12-30_1320.xml")), FeeAnswer({"written": 19400, "practical": 22600}))
+
+    def test_interview_is_the_second_fee(self):
+        answer = parse_fee([{"infogb": "응시수수료", "contents": "필기: 67800, 면접: 87100"}])
+        self.assertEqual(answer, FeeAnswer({"written": 67800, "practical": 87100}))
+
+    def test_other_shapes_are_unparsed(self):
+        for text in ("1차 : 19400", "실기: 50200", "필기 19400원", "", "1차 : 1,9400, 2차 : 22600",
+                     "실기: 22600, 필기: 19400", "필기: 19400, 구술: 22600"):
+            answer = parse_fee([{"infogb": "응시수수료", "contents": text}])
+            self.assertEqual(answer, FeeAnswer(None, unparsed=True), text)
 
     def test_no_rows(self):
-        self.assertIsNone(parse_fee([]))
+        self.assertEqual(parse_fee([]), FeeAnswer(None))
+        self.assertEqual(parse_fee([{"infogb": "기타", "contents": "x"}]), FeeAnswer(None))
 
 
 if __name__ == "__main__":

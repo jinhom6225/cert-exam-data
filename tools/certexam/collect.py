@@ -137,6 +137,18 @@ def warn_qual_failures(fetched: ItemFetch, targets: Sequence[str], log: Callable
         )
 
 
+def _unparsed_fees(fees: ItemFetch) -> int:
+    return sum(1 for answer in fees.results.values() if answer.unparsed)
+
+
+def warn_unparsed_fees(fees: ItemFetch, log: Callable[[str], None]) -> None:
+    """Plan A19: a few items list one fee only; over 20% of the answers in an
+    unknown wording means the source changed it. Previous fees are kept."""
+    unparsed, answered = _unparsed_fees(fees), len(fees.results)
+    if unparsed * 100 > answered * PER_ITEM_WARN_PERCENT:
+        log(f"warning: getFeeList wording not understood for {unparsed} of {answered} items")
+
+
 def _verdict_counts(fetched: ItemFetch) -> str:
     values = list(fetched.results.values())
     return "true:{t},false:{f},none:{n}".format(
@@ -258,6 +270,7 @@ def _collect(
         fees = fetch_fees()
     warn_item_failures("getJMList", schedules, plan.jm_targets, log)
     warn_item_failures("getFeeList", fees, plan.fee_targets, log)
+    warn_unparsed_fees(fees, log)
     previous_items = {
         str(item.get("jmCd")): item
         for item in (previous or {}).get("items", [])  # type: ignore[union-attr]
@@ -273,7 +286,7 @@ def _collect(
             universe=universe,
             grade_rounds=grade_rounds,
             item_schedules=schedules.results,
-            fees=fees.results,
+            fees={jm_cd: answer.fee for jm_cd, answer in fees.results.items()},
             previous_items=previous_items,
             always_names=always,
             qual_verdicts=verdicts.results,
@@ -316,6 +329,7 @@ def _summary(
         f"getJMList={len(collected.schedules.results)}/{collected.jm_targets} "
         f"getFeeList={len(collected.fees.results)}/{collected.fee_targets} "
         f"jmFailed={len(collected.schedules.failed)} feeFailed={len(collected.fees.failed)} "
+        f"feeUnparsed={_unparsed_fees(collected.fees)} "
         f"qualItem={len(collected.verdicts.results)}/{collected.verdict_targets} "
         f"qualSkipped={len(collected.verdicts.skipped)} "
         f"qualVerdict={_verdict_counts(collected.verdicts)} "

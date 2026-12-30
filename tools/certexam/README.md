@@ -72,6 +72,10 @@ python3 -m tools.certexam.collect --full   # getJMList for every item
   the remaining items the same way. More than 20% of the day's planned
   targets failing logs one `warning:` line; the exit code stays 0. The
   summary shows `jmFailed=` and `feeFailed=`.
+- Fees (plan A19): both wordings (`1차/2차`, `필기/실기` or `필기/면접`) are read.
+  Only a fee read today replaces the previous one. `feeUnparsed=` counts fee
+  rows in another shape (a few 기능사 items list `실기` only, so 0-5 a day is
+  normal); over 20% of the answers logs one warning.
 - An empty getJMList answer keeps the item's previous item-basis rounds.
 - An item dropped by validation keeps its previous valid record
   (`restoredItems` in the summary).

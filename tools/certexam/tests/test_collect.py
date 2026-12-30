@@ -221,6 +221,36 @@ class LiveModeRulesTest(unittest.TestCase):
         self.assertIn("feeFailed=14 ", result.out)
         self.assertNotIn("warning:", result.out)
 
+    def fee_wording_run(self, count):
+        """A run where the first `count` fee targets answer in an unknown wording."""
+        changed = set(self.todays_targets()[:count])
+
+        def script(request):
+            if request.operation == "getFeeList" and request.param("jmCd") in changed:
+                return RawResponse(200, fixture_bytes("ntq_getFeeList_1320.xml").replace("1차".encode(), "가".encode()))
+            return None
+
+        with temp_dir() as tmp:
+            out = self.previous_file(tmp)
+            before = {i["jmCd"]: i["fee"] for i in read_json(out)["items"]}
+            result = run_collect(["--out", str(out)], transport=ScriptedTransport(script), clock=FakeClock(run_day_for("1320")))
+            after = {i["jmCd"]: i["fee"] for i in read_json(out)["items"]}
+        self.assertEqual(result.code, 0, result.text)
+        return result, before, after
+
+    def test_unknown_fee_wording_keeps_fees_and_warns_over_twenty_percent(self):
+        result, before, after = self.fee_wording_run(73)
+        self.assertIsNotNone(before["1320"])
+        self.assertEqual(after, before)
+        self.assertIn(" feeUnparsed=73 ", result.out)
+        self.assertIn("warning: getFeeList wording not understood for 73 of 73 items", result.out)
+
+    def test_few_unparsed_fees_are_counted_without_a_warning(self):
+        result, _, _ = self.fee_wording_run(14)
+        self.assertIn(" feeUnparsed=14 ", result.out)
+        self.assertNotIn("warning:", result.out)
+        self.assertIn("warning: getFeeList wording", self.fee_wording_run(15)[0].out)
+
     def test_all_per_item_calls_failing_exit_0_and_leave_the_file_unchanged(self):
         with temp_dir() as tmp:
             out = self.previous_file(tmp)

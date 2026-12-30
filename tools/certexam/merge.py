@@ -127,10 +127,9 @@ def merge_item(entry: JmEntry, inputs: MergeInputs) -> Item:
     regular_only = _regular_only(entry, schedule, previous, inputs)
     merged = _grade_rounds_for(grade, regular_only, covered, inputs.grade_rounds)
     merged.update({(int(r["year"]), int(r["seq"])): r for r in item_rounds})
-    if jm_cd in inputs.fees:
-        fee = inputs.fees[jm_cd]
-    else:
-        fee = (previous or {}).get("fee")
+    # Only a fee read today replaces the previous one (plan A19): an empty or
+    # reworded answer must not wipe it.
+    fee = inputs.fees.get(jm_cd) or (previous or {}).get("fee")
     return {
         "jmCd": jm_cd,
         "name": name,

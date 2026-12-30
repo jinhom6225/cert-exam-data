@@ -85,10 +85,17 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(item["fee"], {"written": 1, "practical": 2})
         self.assertIs(item["regularOnly"], True)
 
-    def test_fee_fetched_today_replaces_previous_even_when_unparsed(self):
-        previous = {"1320": {"jmCd": "1320", "fee": {"written": 1, "practical": 2}, "rounds": []}}
-        merged = merge_items(MergeInputs([ENGINEER], self.grades, fees={"1320": None}, previous_items=previous))
-        self.assertIsNone(only(merged, "1320")["fee"])
+    def test_only_a_fee_read_today_replaces_the_previous_one(self):
+        old, new = {"written": 1, "practical": 2}, {"written": 3, "practical": 4}
+        previous = {"1320": {"jmCd": "1320", "fee": old, "rounds": []}}
+        for fees, before, expected in (
+            ({"1320": None}, previous, old),
+            ({"1320": new}, previous, new),
+            ({"1320": None}, {}, None),
+            ({"1320": new}, {}, new),
+        ):
+            merged = merge_items(MergeInputs([ENGINEER], self.grades, fees=fees, previous_items=before))
+            self.assertEqual(only(merged, "1320")["fee"], expected)
 
     def test_always_item_gets_no_regular_grade_rounds(self):
         item = only(merge_items(MergeInputs([COOK], self.grades, always_names=frozenset({"한식조리기능사"}))), "7910")
